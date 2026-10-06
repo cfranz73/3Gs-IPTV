@@ -43,6 +43,10 @@ public sealed class AppSettings
     // or no longer matches anything in the current playlist.
     public string LastViewedChannelId { get; set; } = string.Empty;
 
+    // How many days the saved channel list is reused before the app downloads it again at startup
+    // (see MainWindow.LoadChannelsAsync). 0 means download on every launch.
+    public int ChannelRefreshDays { get; set; } = 1;
+
     // Most recently watched first, capped at 10 (see MainWindow.RecordChannelHistory). Same
     // stable identifier scheme as FavoriteChannelIds.
     public List<string> ChannelHistoryIds { get; set; } = new();

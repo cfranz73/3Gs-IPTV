@@ -283,7 +283,7 @@ public partial class MainWindow : Window
             LoadingProgressBar.IsIndeterminate = true;
 
             LoadingStatusText.Text = "Fetching playlist…";
-            var channelsTask = _dataSourceService.FetchChannelsAsync(_appSettings);
+            var channelsTask = LoadChannelsAsync(forceDownload: false);
             var epgTask = FetchEpgSafeAsync();
 
             _allChannels = await channelsTask;
@@ -315,6 +315,65 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
+    /// Returns the channel list, preferring the saved copy (see ChannelCacheService) while it is
+    /// younger than the "refresh every N days" setting. Downloads — and re-saves — when there is no
+    /// usable copy, it has aged out, or <paramref name="forceDownload"/> is set. If an automatic
+    /// download fails and an older saved copy exists, that copy is used rather than failing startup.
+    /// </summary>
+    private async Task<List<Channel>> LoadChannelsAsync(bool forceDownload)
+    {
+        var url = DataSourceService.ResolvePlaylistUrl(_appSettings);
+        var cached = ChannelCacheService.Load(url);
+
+        if (!forceDownload && cached is { } saved)
+        {
+            var age = DateTime.UtcNow - saved.FetchedUtc;
+            if (age >= TimeSpan.Zero && age < TimeSpan.FromDays(_appSettings.ChannelRefreshDays))
+            {
+                return saved.Channels;
+            }
+        }
+
+        try
+        {
+            var channels = await _dataSourceService.FetchChannelsAsync(_appSettings);
+            ChannelCacheService.Save(url, channels);
+            return channels;
+        }
+        catch when (!forceDownload && cached is not null)
+        {
+            return cached.Value.Channels;
+        }
+    }
+
+    /// <summary>
+    /// Manual "refresh now" from Settings. Unlike ReloadPlaylistAsync it never interrupts playback:
+    /// the list is swapped in place and the playing channel is re-pointed at its fresh object so
+    /// selection and Next/Previous keep working.
+    /// </summary>
+    private async Task<string> RefreshChannelsNowAsync()
+    {
+        _allChannels = await LoadChannelsAsync(forceDownload: true);
+        ApplyFavoriteState(_allChannels);
+
+        if (_currentChannel is not null)
+        {
+            var key = GetChannelKey(_currentChannel);
+            _currentChannel = _allChannels.FirstOrDefault(c => GetChannelKey(c) == key) ?? _currentChannel;
+        }
+
+        RefreshVisibleChannels(ChannelFilterBox.Text);
+        if (_currentChannel is not null && _visibleChannels.Contains(_currentChannel))
+        {
+            ChannelListBox.SelectionChanged -= ChannelListBox_SelectionChanged;
+            ChannelListBox.SelectedItem = _currentChannel;
+            ChannelListBox.SelectionChanged += ChannelListBox_SelectionChanged;
+        }
+
+        return $"Refreshed — {_allChannels.Count} channels";
+    }
+
+    /// <summary>
     /// Re-fetches only the playlist — the half of a Settings-triggered reload that should run when
     /// the M3U/Xtream fields actually changed. Deliberately independent of ReloadEpgAsync (rather
     /// than both always running together, as at startup) so OpenSettings can fire only the side(s)
@@ -324,7 +383,7 @@ public partial class MainWindow : Window
     private async Task ReloadPlaylistAsync()
     {
         LoadingStatusText.Text = "Fetching playlist…";
-        _allChannels = await _dataSourceService.FetchChannelsAsync(_appSettings);
+        _allChannels = await LoadChannelsAsync(forceDownload: true);
         ApplyFavoriteState(_allChannels);
         RefreshVisibleChannels(ChannelFilterBox.Text);
 
@@ -1529,7 +1588,7 @@ public partial class MainWindow : Window
     private async void OpenSettings()
     {
         var previousSettings = _appSettings;
-        var dialog = new SettingsWindow(_appSettings) { Owner = this };
+        var dialog = new SettingsWindow(_appSettings, RefreshChannelsNowAsync) { Owner = this };
         if (dialog.ShowDialog() == true)
         {
             // SettingsWindow already persisted the new values via SettingsService.Save — reload

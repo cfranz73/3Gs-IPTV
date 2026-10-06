@@ -122,6 +122,22 @@
 
             <StackPanel x:Name="EpgRowsPanel" />
 
+            <!-- ===== Refresh Channel List ===== -->
+            <TextBlock Text="Refresh Channel List" Style="{StaticResource SectionHeaderStyle}" />
+            <TextBlock Text="Download the channel list again every (days)" Style="{StaticResource FieldLabelStyle}" />
+            <StackPanel Orientation="Horizontal">
+                <TextBox x:Name="RefreshDaysBox" Width="80" MaxLength="3"
+                         PreviewTextInput="RefreshDaysBox_PreviewTextInput"
+                         ToolTip="Days to keep the saved channel list before downloading it again (0 = every launch)" />
+                <Button x:Name="RefreshNowButton" Content="⟳" FontSize="16" Margin="8,0,0,0" Padding="12,4"
+                        Style="{StaticResource SmallIconButtonStyle}" Click="RefreshNowButton_Click"
+                        ToolTip="Refresh the channel list now" />
+                <TextBlock x:Name="RefreshStatusText" VerticalAlignment="Center" Margin="10,0,0,0"
+                           Foreground="{StaticResource AppMutedBrush}" />
+            </StackPanel>
+            <TextBlock x:Name="LastRefreshedText" Margin="0,6,0,0" FontSize="12"
+                       Foreground="{StaticResource AppMutedBrush}" />
+
             <!-- ===== Accent Color ===== -->
             <TextBlock Text="Accent Color" Style="{StaticResource SectionHeaderStyle}" />
             <StackPanel Orientation="Horizontal">

@@ -27,9 +27,17 @@ public partial class SettingsWindow : Window
     // would silently reset them to their defaults.
     private readonly AppSettings _originalSettings;
 
-    public SettingsWindow(AppSettings currentSettings)
+    // Supplied by MainWindow: re-downloads the channel list immediately and returns a status line.
+    private readonly Func<Task<string>>? _refreshChannels;
+
+    public SettingsWindow(AppSettings currentSettings, Func<Task<string>>? refreshChannels = null)
     {
         InitializeComponent();
+
+        _refreshChannels = refreshChannels;
+        RefreshNowButton.IsEnabled = refreshChannels is not null;
+        RefreshDaysBox.Text = currentSettings.ChannelRefreshDays.ToString();
+        UpdateLastRefreshedText();
 
         _originalSettings = currentSettings;
         _originalAccentColor = ParseAccentColor(currentSettings.AccentColor);
@@ -75,6 +83,39 @@ public partial class SettingsWindow : Window
         var useXtream = ReferenceEquals(sender, XtreamModeRadio);
         M3uPanel.Visibility = useXtream ? Visibility.Collapsed : Visibility.Visible;
         XtreamPanel.Visibility = useXtream ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void RefreshDaysBox_PreviewTextInput(object sender, TextCompositionEventArgs e) =>
+        e.Handled = !e.Text.All(char.IsDigit);
+
+    private void UpdateLastRefreshedText()
+    {
+        var last = ChannelCacheService.GetLastRefreshedUtc();
+        LastRefreshedText.Text = last is null
+            ? "Last refreshed: never"
+            : $"Last refreshed: {last.Value.ToLocalTime():g}";
+    }
+
+    private async void RefreshNowButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_refreshChannels is null)
+        {
+            return;
+        }
+
+        RefreshNowButton.IsEnabled = false;
+        RefreshStatusText.Text = "Refreshing…";
+        try
+        {
+            RefreshStatusText.Text = await _refreshChannels();
+        }
+        catch (Exception ex)
+        {
+            RefreshStatusText.Text = $"Refresh failed: {ex.Message}";
+        }
+
+        UpdateLastRefreshedText();
+        RefreshNowButton.IsEnabled = true;
     }
 
     private void AccentColorSwatch_Click(object sender, RoutedEventArgs e)
@@ -164,6 +205,13 @@ public partial class SettingsWindow : Window
 
     private void SaveButton_Click(object sender, RoutedEventArgs e)
     {
+        if (!int.TryParse(RefreshDaysBox.Text.Trim(), out var refreshDays) || refreshDays < 0)
+        {
+            ErrorText.Text = "Enter the number of days between channel list refreshes (0 = every launch).";
+            ErrorText.Visibility = Visibility.Visible;
+            return;
+        }
+
         var settings = new AppSettings
         {
             PlaylistMode = XtreamModeRadio.IsChecked == true ? PlaylistSourceMode.XtreamCodes : PlaylistSourceMode.M3uUrl,
@@ -182,6 +230,10 @@ public partial class SettingsWindow : Window
             SidebarWidth = _originalSettings.SidebarWidth,
             FavoriteChannelIds = _originalSettings.FavoriteChannelIds,
             LastViewedChannelId = _originalSettings.LastViewedChannelId,
+            ChannelHistoryIds = _originalSettings.ChannelHistoryIds,
+            Volume = _originalSettings.Volume,
+            Muted = _originalSettings.Muted,
+            ChannelRefreshDays = refreshDays,
         };
 
         var error = Validate(settings);
