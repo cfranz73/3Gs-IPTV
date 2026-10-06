@@ -142,6 +142,7 @@ public partial class MainWindow : Window
 
         ApplyAccentColor();
         RestoreAlwaysOnTop();
+        InitializeSplashVersion();
 
         ChannelListBox.ItemsSource = _visibleChannels;
 
@@ -1676,6 +1677,24 @@ public partial class MainWindow : Window
         Application.Current.Resources["UserAccentBrush"] = new System.Windows.Media.SolidColorBrush(ParseAccentColor(_appSettings.AccentColor));
         UpdateFavoritesFilterButton();
         UpdateHistoryFilterButton();
+    }
+
+    /// <summary>
+    /// Version label on the startup splash. Uses the user's accent color, except on the very first
+    /// launch (no settings file yet), where it stays white.
+    /// </summary>
+    private void InitializeSplashVersion()
+    {
+        var version = System.Reflection.CustomAttributeExtensions
+            .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(
+                System.Reflection.Assembly.GetExecutingAssembly())?.InformationalVersion;
+        // Drop any "+commit-hash" build metadata the SDK appends.
+        SplashVersionText.Text = $"Version {version?.Split('+')[0]}";
+
+        if (!SettingsService.IsFirstLaunch)
+        {
+            SplashVersionText.SetResourceReference(TextBlock.ForegroundProperty, "UserAccentBrush");
+        }
     }
 
     private static System.Windows.Media.Color ParseAccentColor(string hex)

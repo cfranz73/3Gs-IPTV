@@ -356,6 +356,8 @@
                          a now much bigger logo. -->
                     <Border Background="#C0000000" VerticalAlignment="Bottom" Padding="0,14">
                         <StackPanel HorizontalAlignment="Center">
+                            <TextBlock x:Name="SplashVersionText" FontSize="14" FontWeight="SemiBold"
+                                       Foreground="White" HorizontalAlignment="Center" Margin="0,0,0,10" />
                             <ProgressBar x:Name="LoadingProgressBar" IsIndeterminate="True" Width="220" Height="4" />
                             <TextBlock x:Name="LoadingStatusText" Text="Loading channels and guide…" Margin="0,12,0,0"
                                        Foreground="{StaticResource AppMutedBrush}" HorizontalAlignment="Center" />

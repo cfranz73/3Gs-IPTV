@@ -16,6 +16,10 @@ public static class SettingsService
         "EyePeeOnMyTV",
         "settings.json");
 
+    // Captured when this class first loads — before the first Load()/Save() — so it stays true for
+    // the whole first launch even after settings get written to disk.
+    public static readonly bool IsFirstLaunch = !File.Exists(SettingsFilePath);
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
