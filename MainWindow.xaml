@@ -98,6 +98,10 @@
                         <Button x:Name="ChannelSortButton" DockPanel.Dock="Right" MinWidth="44"
                                 Style="{StaticResource IconButtonStyle}" FontSize="13"
                                 Click="ChannelSortButton_Click" />
+                        <Button x:Name="HistoryFilterButton" DockPanel.Dock="Right" MinWidth="32"
+                                Style="{StaticResource IconButtonStyle}" FontSize="14"
+                                Foreground="{StaticResource AppMutedBrush}" Content="⇄"
+                                Click="HistoryFilterButton_Click" ToolTip="Channel history" />
                         <Button x:Name="FavoritesFilterButton" DockPanel.Dock="Right" MinWidth="32"
                                 Style="{StaticResource IconButtonStyle}" FontSize="14"
                                 Foreground="{StaticResource AppMutedBrush}" Content="☆"
@@ -326,6 +330,8 @@
                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
 
                         <StackPanel Orientation="Horizontal" Grid.Column="2">
+                            <Button x:Name="PopoutButton" Content="⧉" Style="{StaticResource IconButtonStyle}"
+                                    Click="PopoutButton_Click" ToolTip="Pop out current channel" />
                             <Button x:Name="FullscreenButton" Content="⛶" Style="{StaticResource IconButtonStyle}"
                                     Click="FullscreenButton_Click" ToolTip="Fullscreen (F / F11)" />
                         </StackPanel>

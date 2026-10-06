@@ -43,6 +43,10 @@ public sealed class AppSettings
     // or no longer matches anything in the current playlist.
     public string LastViewedChannelId { get; set; } = string.Empty;
 
+    // Most recently watched first, capped at 10 (see MainWindow.RecordChannelHistory). Same
+    // stable identifier scheme as FavoriteChannelIds.
+    public List<string> ChannelHistoryIds { get; set; } = new();
+
     // Matches VolumeSlider's original hardcoded XAML default. Restored on launch independently of
     // PlayLastViewedChannelOnStartup — that toggle only decides which channel plays, not at what
     // volume/mute level. Updated on every volume/mute change rather than only on close (see

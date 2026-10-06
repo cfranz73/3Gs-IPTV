@@ -96,6 +96,8 @@ public partial class MainWindow : Window
     private Dictionary<string, List<EpgProgramme>> _epg = new(StringComparer.OrdinalIgnoreCase);
     private ChannelSortOrder _channelSortOrder = ChannelSortOrder.Default;
     private bool _showFavoritesOnly;
+    private bool _showHistoryOnly;
+    private const int MaxChannelHistory = 10;
 
     private Channel? _currentChannel;
     private string? _currentStreamUrl;
@@ -403,14 +405,25 @@ public partial class MainWindow : Window
                 (c.Group?.Contains(filter, StringComparison.OrdinalIgnoreCase) ?? false));
         }
 
-        // OrderBy/OrderByDescending are documented as stable sorts, so channels with identical
-        // names (case-insensitively) keep their original relative order either way.
-        source = _channelSortOrder switch
+        if (_showHistoryOnly)
         {
-            ChannelSortOrder.Ascending => source.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase),
-            ChannelSortOrder.Descending => source.OrderByDescending(c => c.Name, StringComparer.OrdinalIgnoreCase),
-            _ => source,
-        };
+            // History order (most recent first) always wins over the A-Z/Z-A sort.
+            var history = _appSettings.ChannelHistoryIds;
+            source = source
+                .Where(c => history.Contains(GetChannelKey(c)))
+                .OrderBy(c => history.IndexOf(GetChannelKey(c)));
+        }
+        else
+        {
+            // OrderBy/OrderByDescending are documented as stable sorts, so channels with identical
+            // names (case-insensitively) keep their original relative order either way.
+            source = _channelSortOrder switch
+            {
+                ChannelSortOrder.Ascending => source.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase),
+                ChannelSortOrder.Descending => source.OrderByDescending(c => c.Name, StringComparer.OrdinalIgnoreCase),
+                _ => source,
+            };
+        }
 
         foreach (var channel in source)
         {
@@ -487,6 +500,69 @@ public partial class MainWindow : Window
             : "Show favorites only";
     }
 
+    // ----- Channel history -----
+
+    /// <summary>
+    /// Moves the channel to the front of the history (most recent first); once an 11th distinct
+    /// channel is watched, the oldest entry falls off the end.
+    /// </summary>
+    private void RecordChannelHistory(Channel channel)
+    {
+        var history = _appSettings.ChannelHistoryIds;
+        var key = GetChannelKey(channel);
+
+        if (history.Count > 0 && history[0] == key)
+        {
+            return;
+        }
+
+        history.Remove(key);
+        history.Insert(0, key);
+        if (history.Count > MaxChannelHistory)
+        {
+            history.RemoveRange(MaxChannelHistory, history.Count - MaxChannelHistory);
+        }
+
+        if (_showHistoryOnly)
+        {
+            // Deferred: PlayChannel can run inside the list's own SelectionChanged, and rebuilding
+            // the list mid-selection would drop the selection.
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                RefreshVisibleChannels(ChannelFilterBox.Text);
+                if (_currentChannel is not null && _visibleChannels.Contains(_currentChannel))
+                {
+                    ChannelListBox.SelectionChanged -= ChannelListBox_SelectionChanged;
+                    ChannelListBox.SelectedItem = _currentChannel;
+                    ChannelListBox.SelectionChanged += ChannelListBox_SelectionChanged;
+                }
+            }));
+        }
+    }
+
+    private void HistoryFilterButton_Click(object sender, RoutedEventArgs e)
+    {
+        _showHistoryOnly = !_showHistoryOnly;
+        UpdateHistoryFilterButton();
+        RefreshVisibleChannels(ChannelFilterBox.Text);
+        if (_currentChannel is not null && _visibleChannels.Contains(_currentChannel))
+        {
+            ChannelListBox.SelectionChanged -= ChannelListBox_SelectionChanged;
+            ChannelListBox.SelectedItem = _currentChannel;
+            ChannelListBox.SelectionChanged += ChannelListBox_SelectionChanged;
+        }
+    }
+
+    private void UpdateHistoryFilterButton()
+    {
+        HistoryFilterButton.Foreground = _showHistoryOnly
+            ? (System.Windows.Media.Brush)Application.Current.Resources["UserAccentBrush"]
+            : (System.Windows.Media.Brush)Application.Current.Resources["AppMutedBrush"];
+        HistoryFilterButton.ToolTip = _showHistoryOnly
+            ? "Showing channel history — click to show all channels"
+            : "Channel history";
+    }
+
     private void ChannelFilterBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
     {
         RefreshVisibleChannels(ChannelFilterBox.Text);
@@ -546,6 +622,7 @@ public partial class MainWindow : Window
         // doesn't lose it — this is the one place a channel actually starts playing, reached by
         // every entry point (selection, Next/Previous, favorites, startup resume alike).
         _appSettings.LastViewedChannelId = GetChannelKey(channel);
+        RecordChannelHistory(channel);
         SettingsService.Save(_appSettings);
 
         PlayStream(channel.StreamUrl);
@@ -973,6 +1050,47 @@ public partial class MainWindow : Window
 
     private void MuteButton_Click(object sender, RoutedEventArgs e) => ToggleMute();
 
+    // ----- Pop-out -----
+
+    private readonly List<PopoutWindow> _popouts = new();
+
+    /// <summary>
+    /// Hands the current channel to a new PopoutWindow and stops the main player, leaving the
+    /// main window free to play (and pop out) another channel.
+    /// </summary>
+    private void PopoutButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_libVlc is null || _mediaPlayer is null || string.IsNullOrEmpty(_currentStreamUrl))
+        {
+            return;
+        }
+
+        var name = _currentChannel?.Name ?? "Pop-out";
+        var popout = new PopoutWindow(_libVlc, name, _currentStreamUrl, (int)VolumeSlider.Value, _desiredMute);
+
+        // Cascade so stacked pop-outs don't sit exactly on top of each other.
+        popout.Left = Left + 60 + (_popouts.Count % 5) * 30;
+        popout.Top = Top + 60 + (_popouts.Count % 5) * 30;
+
+        _popouts.Add(popout);
+        popout.Closed += (_, _) => _popouts.Remove(popout);
+        popout.Show();
+
+        StopPlayback();
+        HidePlaybackStatus();
+
+        // Back to the channel list so the next channel can be picked right away. The selection is
+        // cleared (handler detached, so nothing replays) so the popped-out channel can be chosen again.
+        if (SidebarPanel.Visibility != Visibility.Visible)
+        {
+            ToggleSidebar();
+        }
+
+        ChannelListBox.SelectionChanged -= ChannelListBox_SelectionChanged;
+        ChannelListBox.SelectedItem = null;
+        ChannelListBox.SelectionChanged += ChannelListBox_SelectionChanged;
+    }
+
     private void FullscreenButton_Click(object sender, RoutedEventArgs e) => ToggleFullscreen();
 
     private void VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -1376,6 +1494,12 @@ public partial class MainWindow : Window
             _keyboardHookHandle = IntPtr.Zero;
         }
 
+        // Pop-outs own MediaPlayers created from _libVlc, so they must be released before it is.
+        foreach (var popout in _popouts.ToList())
+        {
+            popout.Close();
+        }
+
         if (_mediaPlayer is not null)
         {
             _mediaPlayer.EncounteredError -= MediaPlayer_EncounteredError;
@@ -1492,6 +1616,7 @@ public partial class MainWindow : Window
     {
         Application.Current.Resources["UserAccentBrush"] = new System.Windows.Media.SolidColorBrush(ParseAccentColor(_appSettings.AccentColor));
         UpdateFavoritesFilterButton();
+        UpdateHistoryFilterButton();
     }
 
     private static System.Windows.Media.Color ParseAccentColor(string hex)
