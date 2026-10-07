@@ -226,7 +226,10 @@ public partial class MainWindow : Window
         // once, so the boot logo/progress bar are already on screen before this runs.
         Core.Initialize();
 
-        _libVlc = new LibVLC(enableDebugLogs: false);
+        // DirectSound applies volume/mute in software, per player. The default WASAPI output
+        // routes them through the process-wide Windows audio session instead, so muting or
+        // changing one player (e.g. a pop-out) would mute/change every other player too.
+        _libVlc = new LibVLC(enableDebugLogs: false, "--aout=directsound");
         _mediaPlayer = new MediaPlayer(_libVlc)
         {
             EnableHardwareDecoding = true,
