@@ -18,14 +18,13 @@ public partial class PopoutWindow : Window
     private static extern bool GetCursorPos(out NativePoint point);
 
     [DllImport("user32.dll")]
-    private static extern bool GetWindowRect(IntPtr hWnd, out NativeRect rect);
+    private static extern IntPtr WindowFromPoint(NativePoint point);
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativePoint
-    {
-        public int X;
-        public int Y;
-    }
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hWnd, out NativeRect rect);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeRect
@@ -34,6 +33,13 @@ public partial class PopoutWindow : Window
         public int Top;
         public int Right;
         public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
     }
 
     private NativePoint _lastCursor;
@@ -76,7 +82,7 @@ public partial class PopoutWindow : Window
         // overlay live in detached native windows (WPF airspace), so no WPF mouse event fires over
         // them while this window isn't the active one. Polling is what lets hovering over an
         // inactive pop-out bring the controls back, and drives the 5-second auto-hide.
-        _hideBarTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+        _hideBarTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _hideBarTimer.Tick += HideBarTimer_Tick;
         GetCursorPos(out _lastCursor);
         _lastActivity = DateTime.UtcNow;
@@ -118,21 +124,41 @@ public partial class PopoutWindow : Window
 
     private void HideBarTimer_Tick(object? sender, EventArgs e)
     {
+        var cursorInside = true;
         if (GetCursorPos(out var cursor))
         {
             var moved = cursor.X != _lastCursor.X || cursor.Y != _lastCursor.Y;
             _lastCursor = cursor;
 
             var handle = new WindowInteropHelper(this).Handle;
-            if (moved && handle != IntPtr.Zero && GetWindowRect(handle, out var r) &&
-                cursor.X >= r.Left && cursor.X < r.Right && cursor.Y >= r.Top && cursor.Y < r.Bottom)
+            // Inside means one of this app's windows is what's actually under the cursor, within
+            // this pop-out's bounds — another program's window on top of it counts as outside.
+            // (Matched by process, not owner chain: the VideoView overlay hosting the controls
+            // isn't reliably owned by this window.)
+            var hit = WindowFromPoint(cursor);
+            var ownWindow = false;
+            if (hit != IntPtr.Zero)
+            {
+                GetWindowThreadProcessId(hit, out var pid);
+                ownWindow = pid == (uint)Environment.ProcessId;
+            }
+
+            cursorInside = ownWindow && handle != IntPtr.Zero && GetWindowRect(handle, out var r) &&
+                cursor.X >= r.Left && cursor.X < r.Right && cursor.Y >= r.Top && cursor.Y < r.Bottom;
+
+            if (moved && cursorInside)
             {
                 ShowControls();
             }
         }
 
+        // Cursor outside the window: hide immediately (unless mid-drag, e.g. on the volume slider).
+        if (!cursorInside && Mouse.LeftButton != MouseButtonState.Pressed)
+        {
+            PopoutControlBar.Visibility = Visibility.Collapsed;
+        }
         // Keep the bar up while the pointer is on it (e.g. dragging the volume slider).
-        if (PopoutControlBar.IsMouseOver)
+        else if (PopoutControlBar.IsMouseOver)
         {
             _lastActivity = DateTime.UtcNow;
         }

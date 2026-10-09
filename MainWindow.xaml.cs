@@ -21,6 +21,24 @@ public partial class MainWindow : Window
     [DllImport("user32.dll")]
     private static extern bool GetCursorPos(out NativePoint point);
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(NativePoint point);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hWnd, out NativeRect rect);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct NativePoint
     {
@@ -171,7 +189,7 @@ public partial class MainWindow : Window
         // entirely — this is what actually drives the control bar's idle/auto-hide behavior
         // (see ControlsIdleTimer_Tick), in both windowed and fullscreen mode; it runs for the
         // whole app session rather than being started/stopped per mode.
-        _mouseIdleWatchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        _mouseIdleWatchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _mouseIdleWatchTimer.Tick += MouseIdleWatchTimer_Tick;
 
         // Belt-and-braces on top of the movement-based detection above: a click/drag (e.g.
@@ -999,21 +1017,10 @@ public partial class MainWindow : Window
 
     private void ControlsIdleTimer_Tick(object? sender, EventArgs e)
     {
+        // The control bar no longer idles out: it stays solid for as long as the cursor is over
+        // the app, and is hidden only when the cursor leaves it (see MouseIdleWatchTimer_Tick).
+        // The old idle fade made the bar flash when the mouse moved again after sitting still.
         _controlsIdleTimer.Stop();
-
-        // Don't hide while paused/stopped — there's no playing video to watch unobstructed, so
-        // auto-hiding the only way to resume playback would be actively unhelpful. Playback
-        // resuming (TogglePlayPause) restarts this timer itself so the countdown still runs.
-        if (_mediaPlayer is not null && !_mediaPlayer.IsPlaying)
-        {
-            return;
-        }
-
-        HideControlBar();
-        if (_isFullscreen)
-        {
-            Cursor = Cursors.None;
-        }
     }
 
     private void MouseIdleWatchTimer_Tick(object? sender, EventArgs e)
@@ -1023,13 +1030,85 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (Math.Abs(current.X - _lastCursorPos.X) > 2 || Math.Abs(current.Y - _lastCursorPos.Y) > 2)
+        var moved = Math.Abs(current.X - _lastCursorPos.X) > 2 || Math.Abs(current.Y - _lastCursorPos.Y) > 2;
+        if (moved)
         {
             _lastCursorPos = current;
+        }
+
+        // Only this app's own windows count as "inside" — not merely the screen area it covers, so
+        // another program's window on top of ours counts as outside. Mouse movement over anything
+        // else must not touch the controls at all (it used to re-show the bar, which the next tick
+        // then hid again, flashing it on every movement elsewhere on screen).
+        var overApp = IsCursorOverThisApp(current);
+        UpdateMenuBarVisibility(current, overApp);
+
+        if (!overApp)
+        {
+            // Hide right away rather than waiting out the idle timer. Skipped mid-drag (e.g. a
+            // volume slider drag that wanders off the window), since the bar has the mouse then.
+            if (ControlBar.Visibility == Visibility.Visible && Mouse.LeftButton != MouseButtonState.Pressed)
+            {
+                _controlsIdleTimer.Stop();
+                ControlBar.BeginAnimation(OpacityProperty, null);
+                ControlBar.Opacity = 0;
+                ControlBar.Visibility = Visibility.Collapsed;
+            }
+
+            return;
+        }
+
+        if (moved)
+        {
             ShowControlBar();
             Cursor = Cursors.Arrow;
             RestartControlsIdleTimer();
         }
+    }
+
+    /// <summary>
+    /// Windowed: the menu bar is always shown. Fullscreen: it's hidden, and only slides into view
+    /// while the cursor is at the very top edge of the screen (or while one of its menus is open,
+    /// so a dropdown never vanishes under the user).
+    /// </summary>
+    private void UpdateMenuBarVisibility(NativePoint cursor, bool overApp)
+    {
+        if (!_isFullscreen)
+        {
+            AppMenuBar.Visibility = Visibility.Visible;
+            return;
+        }
+
+        var menuOpen = AppMenuBar.Items.OfType<MenuItem>().Any(m => m.IsSubmenuOpen);
+        var nearTop = false;
+        var handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        if (overApp && handle != IntPtr.Zero && GetWindowRect(handle, out var r))
+        {
+            var band = 60 * System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleY;
+            nearTop = cursor.Y - r.Top < band;
+        }
+
+        AppMenuBar.Visibility = menuOpen || nearTop ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// True when the topmost window under the cursor belongs to this app (this window, the
+    /// VideoView overlay that actually hosts the control bar, VLC's video surface, menus, tooltips,
+    /// dialogs) — as opposed to another program's window that happens to cover the same screen
+    /// area. Matched by process rather than by owner chain: the VideoView overlay isn't reliably
+    /// owned by this window, and treating it as foreign made the bar hide itself the moment the
+    /// cursor was over it, then reappear (flash) once it was gone.
+    /// </summary>
+    private static bool IsCursorOverThisApp(NativePoint cursor)
+    {
+        var hit = WindowFromPoint(cursor);
+        if (hit == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        GetWindowThreadProcessId(hit, out var processId);
+        return processId == (uint)Environment.ProcessId;
     }
 
     private void RestartControlsIdleTimer()
@@ -1040,6 +1119,12 @@ public partial class MainWindow : Window
 
     private void ShowControlBar()
     {
+        // Already fully shown: restarting the fade on every mouse move is what made it flash.
+        if (ControlBar.Visibility == Visibility.Visible && ControlBar.Opacity >= 1.0)
+        {
+            return;
+        }
+
         ControlBar.Visibility = Visibility.Visible;
         ControlBar.BeginAnimation(OpacityProperty, new DoubleAnimation
         {
@@ -1085,6 +1170,9 @@ public partial class MainWindow : Window
             WindowState = _preFullscreenState;
             _isFullscreen = false;
         }
+
+        // Fullscreen hides the menu bar right away (the watcher then reveals it at the top edge).
+        AppMenuBar.Visibility = _isFullscreen ? Visibility.Collapsed : Visibility.Visible;
 
         // The idle-hide timer/watcher now run continuously for the whole session (not per mode —
         // see the "Controls bar auto-hide" section), so entering/exiting fullscreen only needs to
@@ -1245,6 +1333,14 @@ public partial class MainWindow : Window
     /// </summary>
     private void Window_KeyDown(object sender, KeyEventArgs e)
     {
+        // Esc always leaves fullscreen, even with the search box focused (it never types anything).
+        if (e.Key == Key.Escape && _isFullscreen)
+        {
+            ExitFullscreenIfActive();
+            e.Handled = true;
+            return;
+        }
+
         // Don't hijack hotkeys while the user is typing — e.g. typing "fox" into the channel
         // search box would otherwise also toggle Mute ("m") and Fullscreen ("f") as a side effect.
         if (Keyboard.FocusedElement is TextBox)
@@ -1290,6 +1386,20 @@ public partial class MainWindow : Window
 
     private IntPtr KeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
+        // Esc leaves fullscreen whenever this app's main window — or the VideoView overlay that
+        // hosts its UI — is the active window, whichever of them holds keyboard focus. The general
+        // branch below only fires when the native video surface has focus, which isn't the only
+        // way Esc can fail to reach Window_KeyDown.
+        if (nCode >= 0 && _isFullscreen && wParam == (IntPtr)WmKeyDown &&
+            Marshal.PtrToStructure<KbdLlHookStruct>(lParam).VkCode == 0x1B &&
+            Keyboard.Modifiers == ModifierKeys.None &&
+            Application.Current.Windows.OfType<Window>().Any(w =>
+                w.IsActive && (ReferenceEquals(w, this) || w.GetType().Name == "ForegroundWindow")))
+        {
+            ExitFullscreenIfActive();
+            return (IntPtr)1;
+        }
+
         if (nCode >= 0 && GetForegroundWindow() == _windowHandle && GetFocus() != _windowHandle)
         {
             var hookStruct = Marshal.PtrToStructure<KbdLlHookStruct>(lParam);
