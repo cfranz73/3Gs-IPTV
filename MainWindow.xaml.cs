@@ -2070,7 +2070,7 @@ public partial class MainWindow : Window
         {
             Title = "Save Snapshot",
             Filter = "PNG image|*.png",
-            FileName = $"EyePeeOnMyTV-snapshot-{DateTime.Now:yyyyMMdd-HHmmss}.png",
+            FileName = $"3GsIPTV-snapshot-{DateTime.Now:yyyyMMdd-HHmmss}.png",
         };
 
         if (dialog.ShowDialog(this) == true)

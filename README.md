@@ -1,4 +1,4 @@
-# EyePeeOnMyTV
+# 3Gs IPTV
 
 A lightweight, minimal-chrome IPTV player for Windows 11 (x64), built with C# / .NET 8, WPF, and
 [LibVLCSharp](https://github.com/videolan/libvlcsharp) (libVLC embedded in-process — no external VLC install
@@ -27,11 +27,11 @@ dotnet publish -r win-x64 --self-contained true -p:PublishSingleFile=true -c Rel
 The resulting portable executable is written to:
 
 ```
-bin\Release\net8.0-windows\win-x64\publish\EyePeeOnMyTV.exe
+bin\Release\net8.0-windows\win-x64\publish\3GsIPTV.exe
 ```
 
 No separate VLC installation, .NET runtime, or installer is required on the target machine — copy
-`EyePeeOnMyTV.exe` anywhere and run it.
+`3GsIPTV.exe` anywhere and run it.
 
 ## Controls
 
