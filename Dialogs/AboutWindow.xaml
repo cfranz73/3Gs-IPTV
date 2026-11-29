@@ -8,7 +8,7 @@
         Background="{StaticResource AppBackgroundBrush}"
         Foreground="{StaticResource AppForegroundBrush}">
     <StackPanel Margin="24">
-        <Image Source="/EyePeeOnMyTV About Us Logo.png" Height="160" Stretch="Uniform"
+        <Image Source="/3GsIPTV About Us Logo.png" Height="160" Stretch="Uniform"
                HorizontalAlignment="Center" Margin="0,0,0,16" />
         <TextBlock Text="3Gs IPTV" FontSize="22" FontWeight="Bold" Margin="0,0,0,4" />
         <TextBlock x:Name="VersionText" Foreground="{StaticResource AppMutedBrush}" Margin="0,0,0,16" />

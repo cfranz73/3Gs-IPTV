@@ -348,7 +348,7 @@
                          into the artwork itself, so cropping to fill edge-to-edge risks cutting
                          off part of it — Uniform always shows the whole logo, letterboxed on
                          whichever axis the window's aspect ratio doesn't match. -->
-                    <Image Source="/EyePeeOnMyTV Boot Logo.png" Stretch="Uniform" />
+                    <Image Source="/3GsIPTV Boot Logo.png" Stretch="Uniform" />
 
                     <!-- Progress bar + status overlay on the logo's bottom edge, same semi-
                          transparent treatment as PlaybackStatusOverlay above, for legibility
