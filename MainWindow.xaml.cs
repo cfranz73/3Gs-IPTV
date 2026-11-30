@@ -232,8 +232,25 @@ public partial class MainWindow : Window
         _windowHandle = new WindowInteropHelper(this).Handle;
         InstallKeyboardHook();
 
+        // First run (or a settings.json with no playlist source): there's nothing to fetch, so
+        // open Settings straight away instead of failing the load with an empty URL.
+        if (!HasIptvSource(_appSettings))
+        {
+            LoadingOverlay.Visibility = Visibility.Collapsed;
+            _initialLoadPending = true;
+            ShowPlaybackStatus("No IPTV source set. Open File > Settings to add your M3U URL or Xtream Codes login.");
+            OpenSettings();
+            return;
+        }
+
         await LoadDataAsync();
     }
+
+    // True while startup skipped LoadDataAsync because no IPTV source was configured; the first
+    // Settings save that supplies one runs the full startup load (playlist, guide, EPG timer).
+    private bool _initialLoadPending;
+
+    private static bool HasIptvSource(AppSettings settings) => SettingsService.HasIptvSource(settings);
 
     private void InitializePlayer()
     {
@@ -1718,6 +1735,18 @@ public partial class MainWindow : Window
             // Video menu's checkmark back in sync now that the dialog (and its own independent
             // live-preview path) is done.
             AlwaysOnTopMenuItem.IsChecked = _appSettings.AlwaysOnTop;
+
+            if (_initialLoadPending)
+            {
+                if (HasIptvSource(_appSettings))
+                {
+                    _initialLoadPending = false;
+                    HidePlaybackStatus();
+                    await LoadDataAsync();
+                }
+
+                return;
+            }
 
             await ReloadIfIptvOrEpgChangedAsync(previousSettings, _appSettings);
         }

@@ -343,7 +343,9 @@
                      — already fully opaque either way, so filling it edge-to-edge with the logo
                      isn't any more visually disruptive for that case than the old small-centered
                      version was. -->
-                <Grid x:Name="LoadingOverlay" Background="{StaticResource AppBackgroundBrush}" Visibility="Visible">
+                <!-- Pure black, not AppBackgroundBrush (#0B0B0D): the boot logo's own background
+                     is black, so anything lighter shows the image's square outline. -->
+                <Grid x:Name="LoadingOverlay" Background="#000000" Visibility="Visible">
                     <!-- Uniform ("contain"), not UniformToFill ("cover"): the wordmark is baked
                          into the artwork itself, so cropping to fill edge-to-edge risks cutting
                          off part of it — Uniform always shows the whole logo, letterboxed on

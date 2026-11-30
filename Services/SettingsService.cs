@@ -56,15 +56,34 @@ public static class SettingsService
     }
 
     /// <summary>
-    /// The values this app shipped with hardcoded in DataSourceService before Settings existed —
-    /// used only as the seed for a brand-new settings file, so behavior is unchanged on first run
-    /// until the user edits Settings. Once saved once, the real file takes over and these are
-    /// never consulted again.
+    /// Old builds seeded this placeholder as the first-run M3U URL; a settings.json saved from
+    /// those defaults still holds it, so it counts as "no IPTV source" (see HasIptvSource).
+    /// </summary>
+    public const string LegacyPlaceholderM3uUrl = "https://your-provider.example/m3u/USERNAME/PASSWORD";
+
+    /// <summary>
+    /// Seed for a brand-new settings file. No playlist source on purpose: with none set, startup
+    /// opens Settings so the user enters their M3U URL or Xtream Codes login (see
+    /// MainWindow.MainWindow_Loaded). Once saved once, the real file takes over.
     /// </summary>
     private static AppSettings CreateFirstRunDefaults() => new()
     {
         PlaylistMode = PlaylistSourceMode.M3uUrl,
-        M3uUrl = "https://your-provider.example/m3u/USERNAME/PASSWORD",
+        M3uUrl = string.Empty,
         EpgUrls = new List<string> { "https://epg.iptv.cat/epg.xml" },
+    };
+
+    /// <summary>
+    /// Whether the settings hold enough to build a playlist URL: an M3U URL in M3U mode, or a
+    /// server, username and password in Xtream Codes mode.
+    /// </summary>
+    public static bool HasIptvSource(AppSettings settings) => settings.PlaylistMode switch
+    {
+        PlaylistSourceMode.XtreamCodes =>
+            !string.IsNullOrWhiteSpace(settings.Xtream.ServerUrl) &&
+            !string.IsNullOrWhiteSpace(settings.Xtream.Username) &&
+            !string.IsNullOrWhiteSpace(settings.Xtream.Password),
+        _ => !string.IsNullOrWhiteSpace(settings.M3uUrl) &&
+             !string.Equals(settings.M3uUrl.Trim(), LegacyPlaceholderM3uUrl, StringComparison.OrdinalIgnoreCase),
     };
 }
